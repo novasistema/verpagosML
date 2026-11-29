@@ -11,6 +11,8 @@ import { CrossDeviceSyncModal } from './components/CrossDeviceSyncModal';
 import { MercadoPagoLinkModal } from './components/MercadoPagoLinkModal';
 import { TeamShareModal } from './components/TeamShareModal';
 import { AuthScreen, SetupRequired } from './components/AuthScreen';
+import { SetupGuide } from './components/SetupGuide';
+import { alertPermission, notifyPayment, requestAlertPermission } from './notifications';
 import { PaymentItem, AppServerStatus, MpStatus, SessionInfo, VerifySalePayload, needsApproval } from './types';
 import { soundNotifier } from './utils/audio';
 import { api, ApiError } from './api';
@@ -98,6 +100,15 @@ function Dashboard({ session, onLogout }: { session: SessionInfo; onLogout: () =
   const [mpLinkError, setMpLinkError] = useState<string | null>(null);
   const [isTeamShareOpen, setIsTeamShareOpen] = useState(false);
   const [isSoundReady, setIsSoundReady] = useState(false);
+  const [alertsAsked, setAlertsAsked] = useState(() => alertPermission() !== 'default');
+  const guideKey = `guia-lista-${session.businessName || ''}`;
+  const [guideDismissed, setGuideDismissed] = useState(() => {
+    try {
+      return localStorage.getItem(guideKey) === '1';
+    } catch {
+      return false;
+    }
+  });
 
   // Instant full-screen phone approval modal
   const [instantApprovalPayment, setInstantApprovalPayment] = useState<PaymentItem | null>(null);
@@ -134,6 +145,10 @@ function Dashboard({ session, onLogout }: { session: SessionInfo; onLogout: () =
       if (fresh.length > 0) {
         soundNotifier.playPaymentChime();
         navigator.vibrate?.([200, 100, 200]);
+        const amount = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(
+          fresh[0].transactionAmount,
+        );
+        notifyPayment(`Cobro de ${amount}`, `${fresh[0].payer.fullName}. Abrí la app para confirmarlo.`, fresh[0].id);
         // Never swap a payment under a cashier who may be about to tap Confirm.
         setInstantApprovalPayment((current) => current ?? fresh[0]);
         setNewIncomingPayment((current) => current ?? fresh[0]);
@@ -217,6 +232,13 @@ function Dashboard({ session, onLogout }: { session: SessionInfo; onLogout: () =
     return () => window.removeEventListener('pointerdown', unlock);
   }, []);
 
+  const enableAlerts = useCallback(async () => {
+    setIsSoundReady(await soundNotifier.unlockMobileAudio());
+    soundNotifier.playPaymentChime();
+    await requestAlertPermission();
+    setAlertsAsked(true);
+  }, []);
+
   // A phone at the counter must not go dark: with the screen off, no alert can show.
   useEffect(() => {
     let lock: WakeLockSentinel | null = null;
@@ -244,7 +266,7 @@ function Dashboard({ session, onLogout }: { session: SessionInfo; onLogout: () =
     if (!linked && !failure) return;
     if (linked) {
       soundNotifier.playSaleAcceptedChime();
-      showFeedback('¡Cuenta de Mercado Pago conectada!');
+      showFeedback('¡Listo! Tu Mercado Pago quedó conectado. Los cobros nuevos van a aparecer acá.', 8000);
       fetchStatus();
     } else if (failure) {
       setMpLinkError(MP_ERRORS[failure] || 'No se pudo conectar Mercado Pago.');
@@ -419,10 +441,15 @@ function Dashboard({ session, onLogout }: { session: SessionInfo; onLogout: () =
         </div>
       )}
 
-      {!isSoundReady && serverStatus?.configured && (
-        <div id="sound-hint" className="bg-amber-400 text-slate-950 px-4 py-2 text-xs font-bold text-center">
-          Tocá la pantalla una vez para activar el sonido de los cobros.
-        </div>
+      {(!isSoundReady || !alertsAsked) && serverStatus?.configured && (
+        <button
+          id="sound-hint"
+          type="button"
+          onClick={enableAlerts}
+          className="w-full bg-amber-400 hover:bg-amber-300 text-slate-950 px-4 py-2 text-xs font-bold text-center cursor-pointer"
+        >
+          Tocá acá para activar el sonido y los avisos de cobros en este dispositivo.
+        </button>
       )}
 
       {/* Main Content Area */}
@@ -431,7 +458,24 @@ function Dashboard({ session, onLogout }: { session: SessionInfo; onLogout: () =
         <StatsBar payments={payments} />
 
         {/* Mercado Pago connection banner: says the truth about whether payments can arrive */}
-        {serverStatus && !serverStatus.configured && (
+        {isOwner && serverStatus && (!serverStatus.configured || !guideDismissed) && (
+          <SetupGuide
+            status={serverStatus}
+            alertsReady={isSoundReady && alertsAsked}
+            onEnableAlerts={enableAlerts}
+            onOpenTeam={() => setIsTeamShareOpen(true)}
+            onDismiss={() => {
+              setGuideDismissed(true);
+              try {
+                localStorage.setItem(guideKey, '1');
+              } catch {
+                // Only hides the guide on this device.
+              }
+            }}
+          />
+        )}
+
+        {!isOwner && serverStatus && !serverStatus.configured && (
           <div
             id="mp-connection-banner"
             className={`mb-6 border-2 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
@@ -445,23 +489,10 @@ function Dashboard({ session, onLogout }: { session: SessionInfo; onLogout: () =
                   {serverStatus.needsReauth ? 'Mercado Pago se desconectó' : 'Falta conectar Mercado Pago'}
                 </h3>
                 <p className="text-xs text-slate-600 mt-0.5 max-w-2xl">
-                  {isOwner
-                    ? 'Hasta que la conectes no entran pagos a esta pantalla. Es un solo paso: autorizás desde tu cuenta de Mercado Pago.'
-                    : 'Hasta que el dueño la conecte no entran pagos a esta pantalla. No confirmes ventas desde acá todavía.'}
+                  Hasta que el dueño la conecte no entran pagos a esta pantalla. No confirmes ventas desde acá todavía.
                 </p>
               </div>
             </div>
-            {isOwner && (
-              <button
-                id="btn-open-mp-link-prompt"
-                type="button"
-                onClick={() => setIsMpLinkOpen(true)}
-                className="px-4 py-2.5 rounded-xl bg-[#009ee3] hover:bg-[#008bd4] text-white font-bold text-xs transition flex items-center justify-center gap-2 shrink-0 cursor-pointer"
-              >
-                <span>{serverStatus.needsReauth ? 'Volver a conectar' : 'Conectar Mercado Pago'}</span>
-                <ExternalLink className="w-4 h-4 text-sky-100" />
-              </button>
-            )}
           </div>
         )}
 

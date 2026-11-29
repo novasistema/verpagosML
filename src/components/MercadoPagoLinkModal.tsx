@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AlertCircle, CheckCircle2, ExternalLink, LogOut, ShieldCheck, Store, X } from 'lucide-react';
 import { api, ApiError } from '../api';
+import { startMercadoPagoConnection } from '../mercadopagoConnect';
 import { AppServerStatus } from '../types';
 
 interface MercadoPagoLinkModalProps {
@@ -35,14 +36,8 @@ export function MercadoPagoLinkModal({
     setError(null);
     setIsLoading(true);
     try {
-      const { authUrl } = await api<{ authUrl: string }>('/api/auth/mercadopago/start', { method: 'POST', body: {} });
-      if (window.self !== window.top) {
-        // Inside a preview iframe, Mercado Pago's page can't load: use a new tab.
-        window.open(authUrl, '_blank', 'noopener');
-        setIsLoading(false);
-      } else {
-        window.location.href = authUrl;
-      }
+      await startMercadoPagoConnection();
+      setIsLoading(false);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'No se pudo abrir Mercado Pago.');
       setIsLoading(false);
@@ -128,10 +123,10 @@ export function MercadoPagoLinkModal({
             <>
               {!account && (
                 <div className="text-sm text-slate-700 space-y-2">
-                  <p>Se abre Mercado Pago, entrás con la cuenta donde cobra el comercio y tocás <strong>Autorizar</strong>. No hace falta copiar claves.</p>
+                  <p>Se abre la página de Mercado Pago. Entrás con <strong>el mismo email y contraseña de siempre</strong> y tocás <strong>Autorizar</strong>. Volvés acá solo.</p>
                   <p className="text-xs text-slate-500 flex items-start gap-1.5">
                     <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-emerald-600 mt-0.5" />
-                    Tu contraseña de Mercado Pago no pasa por este sistema.
+                    Tu contraseña la escribís en Mercado Pago, no acá. La app solo puede ver tus cobros: no puede mover tu dinero.
                   </p>
                 </div>
               )}
@@ -142,7 +137,7 @@ export function MercadoPagoLinkModal({
                 disabled={isLoading || status?.oauthReady === false}
                 className="w-full py-3.5 rounded-xl bg-[#009ee3] hover:bg-[#008bd4] text-white font-bold text-sm transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
-                <span>{isLoading ? 'Abriendo...' : account ? 'Volver a conectar' : 'Conectar con Mercado Pago'}</span>
+                <span>{isLoading ? 'Abriendo...' : account ? 'Volver a conectar' : 'Entrar con mi Mercado Pago'}</span>
                 <ExternalLink className="w-4 h-4" />
               </button>
               {status?.oauthReady === false && (

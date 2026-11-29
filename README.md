@@ -29,8 +29,11 @@ Cada pantalla abierta consulta el servidor cada 8 segundos, y cada 30 si está e
 ## Para cada cliente
 
 1. Le das la URL y el `REGISTRATION_CODE`; crea su cuenta.
-2. Toca **Conectar con Mercado Pago** y autoriza.
-3. En **Compartir con Vendedores** obtiene el enlace o QR para sus cajas.
+2. Sigue la guía de 3 pasos que ve al entrar:
+   - **Entrar con mi Mercado Pago:** se abre la página oficial, pone su email y contraseña de siempre y toca *Autorizar*. Su contraseña nunca pasa por la app.
+   - **Activar sonido y avisos** en cada dispositivo.
+   - **Invitar vendedores:** un enlace o QR por WhatsApp.
+3. Para probarlo, transfiere $10 desde otra cuenta.
 
 **Suspender a un cliente:** en Firestore, `merchants/{id}`, poné `active` en `false`.
 
